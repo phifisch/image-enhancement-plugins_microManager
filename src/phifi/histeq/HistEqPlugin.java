@@ -1,4 +1,4 @@
-package com.yourname.histeq;
+package com.phifi.histeq;
 
 import org.micromanager.PropertyMap;
 import org.micromanager.Studio;
