@@ -6,11 +6,11 @@
 
     <path id="classpath">
         <fileset dir="${mm.dir}/plugins/Micro-Manager">
-            <include name="MMJ_.jar"/>
+            <include name="*.jar"/>
             <include name="MMCoreJ.jar"/>
         </fileset>
-        <fileset dir="${mm.dir}/jars">
-            <include name="*.jar"/>
+        <fileset dir="${mm.dir}/">
+            <include name="ij.jar"/>
         </fileset>
     </path>
 
