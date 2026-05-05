@@ -5,7 +5,7 @@ import org.micromanager.data.Image;
 import org.micromanager.data.Processor;
 import org.micromanager.data.ProcessorContext;
 
-public class HistEqProcessor extends Processor {
+public class HistEqProcessor implements Processor {
     private final Studio studio;
 
     public HistEqProcessor(Studio studio) {
