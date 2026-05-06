@@ -19,8 +19,7 @@ public class HistEqPlugin implements ProcessorPlugin, SciJavaPlugin {
 
     @Override
     public ProcessorConfigurator createConfigurator(PropertyMap settings) {
-        // Returning null bypasses a settings GUI, acting as a simple on/off toggle.
-        return null; 
+        return new HistEqConfigurator(studio, settings);
     }
 
     @Override

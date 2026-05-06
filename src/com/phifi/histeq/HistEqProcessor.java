@@ -14,9 +14,17 @@ public class HistEqProcessor implements Processor {
 
     @Override
     public void processImage(Image image, ProcessorContext context) {
+        if (image == null) {
+            context.outputImage(image);
+            return;
+        }
         // We only apply this to 16-bit images (common for scientific cameras)
         if (image.getBytesPerPixel() == 2) {
             short[] originalPixels = (short[]) image.getRawPixels();
+            if (originalPixels == null) {
+                context.outputImage(image);
+                return;
+            }
             short[] newPixels = equalizeHistogram(originalPixels);
 
             // Create a new image with the modified pixels but identical metadata
@@ -75,5 +83,10 @@ public class HistEqProcessor implements Processor {
         }
 
         return newPixels;
+    }
+
+    @Override
+    public void cleanup(ProcessorContext context) {
+        // Just leave this empty
     }
 }
