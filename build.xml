@@ -1,0 +1,65 @@
+<project name="CLAHEPlugin" default="jar" basedir=".">
+    <property name="src.dir" value="src"/>
+    <property name="build.dir" value="build"/>
+    <property name="dist.dir" value="dist"/>
+    <property name="mm.dir" value="C:/Program Files/Micro-Manager-2.0"/>
+    <property name="jar.file" location="${dist.dir}/ClahePlugin.jar"/>
+    <property name="javac.args" value=""/>
+
+    <path id="classpath">
+        <fileset dir="${mm.dir}/plugins/Micro-Manager">
+            <include name="*.jar"/>
+            <!--include name="MMCoreJ.jar"/ -->
+        </fileset>
+        <fileset dir="${mm.dir}/">
+            <include name="ij.jar"/>
+        </fileset>
+    </path>
+
+    <target name="clean">
+        <delete dir="${build.dir}"/>
+        <delete dir="${dist.dir}"/>
+    </target>
+
+    <target name="compile">
+        <mkdir dir="${build.dir}"/>
+        <javac srcdir="${src.dir}" 
+            destdir="${build.dir}" 
+            classpathref="classpath" 
+            includeantruntime="false" 
+            source="1.8" target="1.8" >
+            <!-- Needed for SciJava annotation processing in many setups -->
+            <compilerarg value="-proc:only"/>
+            <compilerarg value="-processorpath"/>
+            <compilerarg pathref="classpath"/>
+        </javac>
+
+        <!-- Re-run compilation normally (produces .class files); annotation pass above ensures discovery metadata -->
+        <javac srcdir="${src.dir}"
+                destdir="${build.dir}"
+                includeantruntime="false"
+                source="1.8" target="1.8"
+                debug="true">
+            <classpath refid="classpath"/>
+            <!-- Your optional extra compiler flags (e.g. -Xlint:deprecation) -->
+            <compilerarg line="${javac.args}"/>
+            <compilerarg value="-proc:none"/>
+        </javac>
+    </target>
+
+
+    <target name="jar" depends="compile">
+        <mkdir dir="${dist.dir}"/>
+        <jar destfile="${jar.file}">
+        <fileset dir="${build.dir}"/>
+        <!-- SciJava discovery index typically ends up under META-INF -->
+        <fileset dir="${build.dir}" includes="META-INF/**"/>
+        </jar>
+        <echo message="Built: ${jar.file}"/>
+    </target>
+
+    <target name="install" depends="jar">
+        <copy file="${jar.file}" todir="${mm.dir}\\mmplugins" overwrite="true"/>
+        <echo message="Installed to: ${mm.dir}\\mmplugins"/>
+    </target>
+</project>

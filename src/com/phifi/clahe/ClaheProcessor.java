@@ -1,0 +1,156 @@
+package com.phifi.clahe;
+
+import org.micromanager.Studio;
+import org.micromanager.data.Image;
+import org.micromanager.data.Processor;
+import org.micromanager.data.ProcessorContext;
+
+public class ClaheProcessor implements Processor {
+    private final Studio studio;
+    
+    // Standard CLAHE defaults
+    private final int gridX = 8;
+    private final int gridY = 8;
+    private final float clipLimit = 2.0f;
+
+    public ClaheProcessor(Studio studio) {
+        this.studio = studio;
+    }
+
+    @Override
+    public void processImage(Image image, ProcessorContext context) {
+        if (image == null || image.getRawPixels() == null) {
+            context.outputImage(image);
+            return;
+        }
+        // We only apply this to 16-bit images (common for scientific cameras)
+        if (image.getBytesPerPixel() == 2) {
+            short[] originalPixels = (short[]) image.getRawPixels();
+            int width = image.getWidth();
+            int height = image.getHeight();
+            int numBins = 65536;
+
+            // Execute our from-scratch CLAHE algorithm
+            short[] newPixels = applyClahe(originalPixels, width, height, gridX, gridY, clipLimit);
+
+            // Create a new image with the modified pixels but identical metadata
+            Image newImage = studio.data().createImage(
+                    newPixels, 
+                    image.getWidth(), 
+                    image.getHeight(), 
+                    image.getBytesPerPixel(), 
+                    image.getNumComponents(), 
+                    image.getCoords(), 
+                    image.getMetadata()
+            );
+            
+            // Pass the new image down the pipeline
+            context.outputImage(newImage);
+        } else {
+            // If it's not 16-bit, just pass it through untouched
+            context.outputImage(image);
+        }
+    }
+
+    /**
+     * Pure Java implementation of 16-bit CLAHE.
+     */
+    private short[] applyClahe(short[] pixels, int width, int height, int gridX, int gridY, float clipLimit) {
+        short[] out = new short[pixels.length];
+        
+        int tileW = width / gridX;
+        int tileH = height / gridY;
+        int numBins = 65536;
+
+        // 1. Calculate histograms for each tile
+        int[][][] hists = new int[gridY][gridX][numBins];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int tx = Math.min(x / tileW, gridX - 1);
+                int ty = Math.min(y / tileH, gridY - 1);
+                // Bitwise AND converts signed Java short to unsigned integer
+                int val = pixels[y * width + x] & 0xffff; 
+                hists[ty][tx][val]++;
+            }
+        }
+
+        // 2. Clip histograms and create Cumulative Distribution Functions (CDFs)
+        int limit = (int) (clipLimit * (tileW * tileH) / numBins);
+        limit = Math.max(limit, 1); // Prevent zero-clipping if the clipLimit is set too low
+
+        int[][][] cdfs = new int[gridY][gridX][numBins];
+        for (int ty = 0; ty < gridY; ty++) {
+            for (int tx = 0; tx < gridX; tx++) {
+                int[] hist = hists[ty][tx];
+
+                // Clip and accumulate excess
+                int excess = 0;
+                for (int i = 0; i < numBins; i++) {
+                    if (hist[i] > limit) {
+                        excess += (hist[i] - limit);
+                        hist[i] = limit;
+                    }
+                }
+                
+                // Redistribute excess equally among all bins
+                int binIncr = excess / numBins;
+                for (int i = 0; i < numBins; i++) {
+                    hist[i] += binIncr;
+                }
+
+                // Build CDF (The mapping function)
+                long sum = 0;
+                int pixelsInTile = tileW * tileH;
+                for (int i = 0; i < numBins; i++) {
+                    sum += hist[i];
+                    // Normalize the sum to map to a 0-65535 range
+                    cdfs[ty][tx][i] = (int) ((sum * 65535L) / pixelsInTile);
+                }
+            }
+        }
+
+        // 3. Bilinear Interpolation
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int val = pixels[y * width + x] & 0xffff;
+
+                // Find center points of the tiles relative to current pixel
+                float txFloat = ((float) x / tileW) - 0.5f;
+                float tyFloat = ((float) y / tileH) - 0.5f;
+
+                // Clamp to prevent out-of-bounds arrays on the edges
+                int tx1 = Math.max((int) Math.floor(txFloat), 0);
+                int tx2 = Math.min(tx1 + 1, gridX - 1);
+                int ty1 = Math.max((int) Math.floor(tyFloat), 0);
+                int ty2 = Math.min(ty1 + 1, gridY - 1);
+
+                // Calculate X interpolation weights
+                float wx2 = txFloat - tx1;
+                if (wx2 < 0) wx2 = 0; 
+                float wx1 = 1.0f - wx2;
+
+                // Calculate Y interpolation weights
+                float wy2 = tyFloat - ty1;
+                if (wy2 < 0) wy2 = 0; 
+                float wy1 = 1.0f - wy2;
+
+                // Fetch mapped values from the 4 nearest CDFs
+                float p11 = cdfs[ty1][tx1][val];
+                float p12 = cdfs[ty1][tx2][val];
+                float p21 = cdfs[ty2][tx1][val];
+                float p22 = cdfs[ty2][tx2][val];
+
+                // Interpolate and cast back to 16-bit short
+                float interpolated = wy1 * (wx1 * p11 + wx2 * p12) + wy2 * (wx1 * p21 + wx2 * p22);
+                out[y * width + x] = (short) interpolated;
+            }
+        }
+        return out;
+    }
+
+
+    @Override
+    public void cleanup(ProcessorContext context) {
+        // Just leave this empty
+    }
+}
