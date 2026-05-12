@@ -24,7 +24,8 @@ public class UnsharpMaskPlugin implements ProcessorPlugin, SciJavaPlugin {
 
     @Override
     public ProcessorFactory createFactory(PropertyMap settings) {
-        return new UnsharpMaskFactory(studio);
+        // Now passing settings down the chain
+        return new UnsharpMaskFactory(studio, settings); 
     }
 
     @Override
@@ -34,12 +35,12 @@ public class UnsharpMaskPlugin implements ProcessorPlugin, SciJavaPlugin {
 
     @Override
     public String getHelpText() {
-        return "Applies unsharp masking (subtracting a blurred image) to the live stream.";
+        return "Applies unsharp masking to enhance cell boundaries in the live stream.";
     }
 
     @Override
     public String getVersion() {
-        return "1.0";
+        return "1.1";
     }
 
     @Override
