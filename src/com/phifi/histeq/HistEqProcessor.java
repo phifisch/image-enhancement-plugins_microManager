@@ -25,7 +25,12 @@ public class HistEqProcessor implements Processor {
                 context.outputImage(image);
                 return;
             }
-            short[] newPixels = equalizeHistogram(originalPixels);
+
+            // Extract real bit depth from metadata, default to 16 if missing
+            Integer metaBitDepth = image.getMetadata().getBitDepth();
+            int bitDepth = (metaBitDepth != null && metaBitDepth > 0) ? metaBitDepth : 16;
+            
+            short[] newPixels = equalizeHistogram(originalPixels, bitDepth);
 
             // Create a new image with the modified pixels but identical metadata
             Image newImage = studio.data().createImage(
@@ -46,25 +51,32 @@ public class HistEqProcessor implements Processor {
         }
     }
 
-    private short[] equalizeHistogram(short[] pixels) {
-        int[] hist = new int[65536];
+    private short[] equalizeHistogram(short[] pixels, int bitDepth) {
+        int numBins = 1 << bitDepth;
+        int maxPixelValue = numBins - 1;
+        int[] hist = new int[numBins];
         
         // 1. Calculate Histogram
         for (short p : pixels) {
             // Use bitwise AND to handle Java's signed shorts as unsigned 16-bit integers
-            hist[p & 0xffff]++;
+            int val = p & 0xffff;
+            // Safety clamp: Prevent crash if a stray pixel exceeds stated bit depth
+            if (val >= numBins) {
+                val = maxPixelValue;
+            }
+            hist[val]++;
         }
 
         // 2. Calculate CDF (Cumulative Distribution Function)
-        int[] cdf = new int[65536];
+        int[] cdf = new int[numBins];
         cdf[0] = hist[0];
-        for (int i = 1; i < 65536; i++) {
+        for (int i = 1; i < numBins; i++) {
             cdf[i] = cdf[i - 1] + hist[i];
         }
 
         // 3. Find minimum non-zero CDF value
         int minCdf = 0;
-        for (int i = 0; i < 65536; i++) {
+        for (int i = 0; i < numBins; i++) {
             if (cdf[i] > 0) {
                 minCdf = cdf[i];
                 break;
@@ -77,8 +89,11 @@ public class HistEqProcessor implements Processor {
         
         for (int i = 0; i < pixels.length; i++) {
             int val = pixels[i] & 0xffff;
+            if (val >= numBins) {
+                val = maxPixelValue; // Safety clamp
+            }
             // Apply the global histogram equalization formula
-            int equalized = Math.round(((cdf[val] - minCdf) / denominator) * 65535.0f);
+            int equalized = Math.round(((cdf[val] - minCdf) / denominator) * maxPixelValue);
             newPixels[i] = (short) equalized;
         }
 
