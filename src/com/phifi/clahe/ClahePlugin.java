@@ -6,10 +6,9 @@ import org.micromanager.data.ProcessorConfigurator;
 import org.micromanager.data.ProcessorFactory;
 import org.micromanager.data.ProcessorPlugin;
 import org.scijava.plugin.Plugin;
-import org.scijava.plugin.SciJavaPlugin;
 
 @Plugin(type = ProcessorPlugin.class)
-public class ClahePlugin implements ProcessorPlugin, SciJavaPlugin {
+public class ClahePlugin implements ProcessorPlugin {
     private Studio studio;
 
     @Override
@@ -24,7 +23,7 @@ public class ClahePlugin implements ProcessorPlugin, SciJavaPlugin {
 
     @Override
     public ProcessorFactory createFactory(PropertyMap settings) {
-        return new ClaheFactory(studio);
+        return new ClaheFactory(studio, settings);
     }
 
     @Override

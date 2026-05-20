@@ -1,6 +1,8 @@
 package com.phifi.clahe;
 
 import org.micromanager.Studio;
+import org.micromanager.PropertyMap;
+import ij.process.ImageProcessor;
 import org.micromanager.data.Image;
 import org.micromanager.data.Processor;
 import org.micromanager.data.ProcessorContext;
@@ -8,30 +10,41 @@ import org.micromanager.data.ProcessorContext;
 public class ClaheProcessor implements Processor {
     private final Studio studio;
     
-    // Standard CLAHE defaults
-    private final int gridX = 8;
-    private final int gridY = 8;
-    private final float clipLimit = 2.0f;
+    // Live parameters updated by the Configurator
+    public static volatile int liveTiles = 8;
+    public static volatile float liveClip = 2.0f;
 
-    public ClaheProcessor(Studio studio) {
+    public ClaheProcessor(Studio studio, PropertyMap settings) {
         this.studio = studio;
+        if (settings != null) {
+            liveTiles = settings.getInt("tiles", liveTiles);
+            liveClip = (float) settings.getDouble("clip", liveClip);
+        }
     }
 
     @Override
     public void processImage(Image image, ProcessorContext context) {
-        if (image == null || image.getRawPixels() == null) {
+        if (image == null) {
             context.outputImage(image);
             return;
         }
+
         // We only apply this to 16-bit images (common for scientific cameras)
         if (image.getBytesPerPixel() == 2) {
+
             short[] originalPixels = (short[]) image.getRawPixels();
             int width = image.getWidth();
             int height = image.getHeight();
-            int numBins = 65536;
+
+            // 1. Get live parameters
+            int nTiles = liveTiles;
+            float clipLimit = liveClip;
+            int bins = 1024; // 10-bit depth camera
+
+            int numBins = 1<<10;
 
             // Execute our from-scratch CLAHE algorithm
-            short[] newPixels = applyClahe(originalPixels, width, height, gridX, gridY, clipLimit);
+            short[] newPixels = applyClahe(originalPixels, width, height, nTiles, clipLimit, numBins);
 
             // Create a new image with the modified pixels but identical metadata
             Image newImage = studio.data().createImage(
@@ -53,21 +66,21 @@ public class ClaheProcessor implements Processor {
     }
 
     /**
-     * Pure Java implementation of 16-bit CLAHE.
-     */
-    private short[] applyClahe(short[] pixels, int width, int height, int gridX, int gridY, float clipLimit) {
+    * Pure Java implementation of 16-bit CLAHE.
+    */
+    private short[] applyClahe(short[] pixels, int width, int height, int nTiles, float clipLimit, int numBins) {
         short[] out = new short[pixels.length];
         
-        int tileW = width / gridX;
-        int tileH = height / gridY;
-        int numBins = 65536;
+        int tileW = width / nTiles;
+        int tileH = height / nTiles;
+        // int numBins = 65536;
 
         // 1. Calculate histograms for each tile
-        int[][][] hists = new int[gridY][gridX][numBins];
+        int[][][] hists = new int[nTiles][nTiles][numBins];
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
-                int tx = Math.min(x / tileW, gridX - 1);
-                int ty = Math.min(y / tileH, gridY - 1);
+                int tx = Math.min(x / tileW, nTiles - 1);
+                int ty = Math.min(y / tileH, nTiles - 1);
                 // Bitwise AND converts signed Java short to unsigned integer
                 int val = pixels[y * width + x] & 0xffff; 
                 hists[ty][tx][val]++;
@@ -78,9 +91,9 @@ public class ClaheProcessor implements Processor {
         int limit = (int) (clipLimit * (tileW * tileH) / numBins);
         limit = Math.max(limit, 1); // Prevent zero-clipping if the clipLimit is set too low
 
-        int[][][] cdfs = new int[gridY][gridX][numBins];
-        for (int ty = 0; ty < gridY; ty++) {
-            for (int tx = 0; tx < gridX; tx++) {
+        int[][][] cdfs = new int[nTiles][nTiles][numBins];
+        for (int ty = 0; ty < nTiles; ty++) {
+            for (int tx = 0; tx < nTiles; tx++) {
                 int[] hist = hists[ty][tx];
 
                 // Clip and accumulate excess
@@ -104,7 +117,7 @@ public class ClaheProcessor implements Processor {
                 for (int i = 0; i < numBins; i++) {
                     sum += hist[i];
                     // Normalize the sum to map to a 0-65535 range
-                    cdfs[ty][tx][i] = (int) ((sum * 65535L) / pixelsInTile);
+                    cdfs[ty][tx][i] = (int) ((sum * 1023L) / pixelsInTile);
                 }
             }
         }
@@ -120,9 +133,9 @@ public class ClaheProcessor implements Processor {
 
                 // Clamp to prevent out-of-bounds arrays on the edges
                 int tx1 = Math.max((int) Math.floor(txFloat), 0);
-                int tx2 = Math.min(tx1 + 1, gridX - 1);
+                int tx2 = Math.min(tx1 + 1, nTiles - 1);
                 int ty1 = Math.max((int) Math.floor(tyFloat), 0);
-                int ty2 = Math.min(ty1 + 1, gridY - 1);
+                int ty2 = Math.min(ty1 + 1, nTiles - 1);
 
                 // Calculate X interpolation weights
                 float wx2 = txFloat - tx1;
