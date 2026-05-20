@@ -52,8 +52,6 @@
         <mkdir dir="${dist.dir}"/>
         <jar destfile="${jar.file}">
         <fileset dir="${build.dir}"/>
-        <!-- SciJava discovery index typically ends up under META-INF -->
-        <fileset dir="${build.dir}" includes="META-INF/**"/>
         </jar>
         <echo message="Built: ${jar.file}"/>
     </target>
